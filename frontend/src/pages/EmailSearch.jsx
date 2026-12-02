@@ -16,7 +16,13 @@ function EmailSearch() {
 
     setLoading(true);
     try {
-      const response = await fetch(`https://api.xposedornot.com/v1/breach-analytics?email=${encodeURIComponent(email)}`);
+      const response = await fetch('/api/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email }),
+      });
       
       // Check if response is JSON
       const contentType = response.headers.get('content-type');
@@ -27,7 +33,7 @@ function EmailSearch() {
       const data = await response.json();
       
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to fetch data');
+        throw new Error(data.error || data.message || data.details || 'Failed to fetch data');
       }
       
       if (!data || typeof data !== 'object') {

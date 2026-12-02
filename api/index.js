@@ -6,10 +6,8 @@ const axios = require("axios");
 const multer = require("multer");
 const path = require("path");
 const { spawn, exec } = require("child_process");
-const puppeteer = require("puppeteer");
 const fs = require("fs").promises;
 const os = require("os");
-const { translate } = require("google-translate-api-x");
 
 // Load environment variables
 dotenv.config();
@@ -28,6 +26,10 @@ if (fs_sync.existsSync(frontendDistPath)) {
   app.use(express.static(frontendDistPath));
 }
 
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
 /* -------------------- EMAIL CHECK -------------------- */
 app.post("/api/email", async (req, res) => {
   try {
@@ -35,7 +37,7 @@ app.post("/api/email", async (req, res) => {
     if (!email) return res.status(400).json({ error: "Email is required" });
 
     const response = await axios.get(
-      `https://api.xposedornot.com/v1/check-email/${email}`,
+      `https://api.xposedornot.com/v1/breach-analytics?email=${encodeURIComponent(email)}`,
       {
         headers: {
           Accept: "application/json",
@@ -44,15 +46,7 @@ app.post("/api/email", async (req, res) => {
         timeout: 10000,
       }
     );
-
-    const result = {
-      email: response.data.email,
-      status: response.data.status,
-      breaches: response.data.breaches ? response.data.breaches[0] : [],
-      breachCount: response.data.breaches ? response.data.breaches[0].length : 0,
-    };
-
-    res.json(result);
+    res.json(response.data);
   } catch (apiError) {
     console.error("Email API Error:", apiError.message);
     res.status(500).json({
@@ -68,6 +62,12 @@ app.post("/api/username", async (req, res) => {
     const { username } = req.body;
     if (!username) {
       return res.status(400).json({ error: "Username is required" });
+    }
+
+    if (process.env.VERCEL) {
+      return res.status(501).json({
+        error: "Username search requires the local server runtime.",
+      });
     }
 
     const sherlock = spawn('sherlock', [
@@ -130,6 +130,16 @@ app.post("/api/phone", async (req, res) => {
     if (!phone) return res.status(400).json({ error: "Phone number is required" });
 
     const phoneinfogaPath = path.resolve(__dirname, "..", "phoneinfoga", "bin", "phoneinfoga");
+    if (process.env.VERCEL) {
+      return res.status(501).json({
+        error: "Phone search requires the local server runtime.",
+      });
+    }
+    if (!fs_sync.existsSync(phoneinfogaPath) && !fs_sync.existsSync(`${phoneinfogaPath}.exe`)) {
+      return res.status(501).json({
+        error: "PhoneInfoga is not installed for this runtime.",
+      });
+    }
     const command = `"${phoneinfogaPath}" scan -n ${phone}`;
 
     exec(command, (error, stdout, stderr) => {
@@ -183,12 +193,20 @@ app.post("/api/phone", async (req, res) => {
 app.post("/api/image", upload.single("image"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Image file is required" });
 
+  if (process.env.VERCEL) {
+    return res.status(501).json({
+      error: "Image search requires the local server runtime.",
+    });
+  }
+
   const tmpPath = path.join(os.tmpdir(), `upload-${Date.now()}.jpg`);
   await fs.writeFile(tmpPath, req.file.buffer);
 
   let browser;
   try {
     console.log("Launching browser for Yandex reverse search...");
+    const puppeteer = require("puppeteer");
+    const { translate } = require("google-translate-api-x");
 
     browser = await puppeteer.launch({
       headless: true,

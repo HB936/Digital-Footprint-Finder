@@ -35,13 +35,14 @@ function UsernameSearch() {
       const decoder = new TextDecoder();
 
       let buffer = '';
+      let streamError = false;
 
       const processStream = async () => {
         while (true) {
           const { done, value } = await reader.read();
           if (done) {
             setLoading(false);
-            toast.success('Search complete!');
+            if (!streamError) toast.success('Search complete!');
             setResults((prevResults) => {
                 if (prevResults === null) {
                     return { results: [], total_found: 0 };
@@ -61,6 +62,7 @@ function UsernameSearch() {
               try {
                 const result = JSON.parse(data);
                 if (result.error) {
+                  streamError = true;
                   toast.error(result.error);
                 } else {
                   setResults((prevResults) => {
@@ -79,7 +81,7 @@ function UsernameSearch() {
         }
       };
 
-      processStream();
+      await processStream();
 
     } catch (error) {
       toast.error(error.message || 'Failed to search for the username.');

@@ -3,5 +3,14 @@
 node_modules/
 phoneinfoga/bin/
 phoneinfoga/build/
+phoneinfoga/
+sherlock/
+backend/
+python/
+test.jpg
+test1.jpeg
+nonexistentuser123.txt
+testuser.txt
+summary.txt
 .env.local
 *.log

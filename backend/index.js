@@ -4,8 +4,9 @@ const dotenv = require("dotenv");
 const axios = require("axios");
 const multer = require("multer");
 const path = require("path");
-const { spawn, exec } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const puppeteer = require("puppeteer");
+const fsSync = require("fs");
 const fs = require("fs").promises;
 const os = require("os");
 const { translate } = require("google-translate-api-x");
@@ -21,36 +22,52 @@ const upload = multer({ storage: multer.memoryStorage() });
 app.use(cors());
 app.use(express.json());
 
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
 /* -------------------- EMAIL CHECK -------------------- */
 app.post("/api/email", async (req, res) => {
   try {
     const { email } = req.body;
     if (!email) return res.status(400).json({ error: "Email is required" });
 
-    const response = await axios.get(
-      `https://api.xposedornot.com/v1/check-email/${email}`,
-      {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "DigitalFootprintFinder/1.0",
-        },
-        timeout: 10000,
+    let response;
+
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        response = await axios.get(
+          "https://api.xposedornot.com/v1/breach-analytics",
+          {
+            params: { email },
+            headers: {
+              Accept: "application/json",
+              "User-Agent": "DigitalFootprintFinder/1.0",
+            },
+            timeout: 15000,
+            validateStatus: () => true,
+          }
+        );
+        break;
+      } catch (error) {
+        if (error.code !== "ECONNRESET" || attempt === 2) throw error;
       }
-    );
+    }
 
-    const result = {
-      email: response.data.email,
-      status: response.data.status,
-      breaches: response.data.breaches ? response.data.breaches[0] : [],
-      breachCount: response.data.breaches ? response.data.breaches[0].length : 0,
-    };
+    if (response.status < 200 || response.status >= 300) {
+      return res.status(response.status).json({
+        error: response.data?.message || "Email breach service rejected the request",
+      });
+    }
 
-    res.json(result);
+    res.json(response.data);
   } catch (apiError) {
     console.error("Email API Error:", apiError.message);
     res.status(500).json({
       error: "Failed to check email",
-      details: apiError.message,
+      details: apiError.code === "ECONNRESET"
+        ? "The external breach service reset the connection. Please try again."
+        : apiError.message,
     });
   }
 });
@@ -99,8 +116,19 @@ app.post("/api/username", async (req, res) => {
       console.error(`Sherlock stderr: ${data}`);
     });
 
+    let processErrorSent = false;
+    sherlock.on('error', (error) => {
+      processErrorSent = true;
+      console.error(`Sherlock spawn error: ${error.message}`);
+      res.write(`data: ${JSON.stringify({ error: `Failed to start Sherlock: ${error.message}` })}\n\n`);
+      res.end();
+    });
+
     sherlock.on('close', (code) => {
       console.log(`Sherlock process exited with code ${code}`);
+      if (code !== 0 && !processErrorSent) {
+        res.write(`data: ${JSON.stringify({ error: `Sherlock exited with code ${code}. Check the backend logs for details.` })}\n\n`);
+      }
       res.end();
     });
 
@@ -111,29 +139,37 @@ app.post("/api/username", async (req, res) => {
 
 /* -------------------- PHONE CHECK -------------------- */
 app.post("/api/phone", async (req, res) => {
-  if (!process.env.VERCEL) {
-    return res.status(501).json({
-        error: "Phone number scanning is not supported in the local environment.",
-        details: "This feature requires a specific binary that is built for the deployment environment. It will be available in the deployed application."
-    });
-  }
-
-  console.log("Request received for /api/phone");
   try {
     const { phone } = req.body;
     if (!phone) return res.status(400).json({ error: "Phone number is required" });
 
-    const phoneinfogaPath = path.resolve(__dirname, "..", "phoneinfoga", "phoneinfoga_linux");
-    const command = `"${phoneinfogaPath}" scan -n ${phone}`;
+    const normalizedPhone = String(phone).replace(/[\s()-]/g, "");
+    if (!/^\+[1-9]\d{1,14}$/.test(normalizedPhone)) {
+      return res.status(400).json({ error: "Enter a valid international phone number." });
+    }
 
-    exec(command, (error, stdout, stderr) => {
-      console.log("stdout:", stdout);
-      console.error("stderr:", stderr);
+    const phoneinfogaPath = path.resolve(
+      __dirname,
+      "..",
+      "phoneinfoga",
+      "bin",
+      process.platform === "win32" ? "phoneinfoga.exe" : "phoneinfoga"
+    );
+    if (!fsSync.existsSync(phoneinfogaPath)) {
+      return res.status(501).json({
+        error: `PhoneInfoga is not available for ${process.platform} in this project.`,
+      });
+    }
+
+    execFile(phoneinfogaPath, ["scan", "-n", normalizedPhone], {
+      timeout: 60000,
+      maxBuffer: 2 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
       if (error) {
-        console.error(`Execution Error: ${stderr}`);
+        console.error(`PhoneInfoga execution error: ${stderr || error.message}`);
         return res.status(500).json({
           error: "Failed to run phone number scan.",
-          details: stderr,
+          details: stderr || error.message,
         });
       }
 
