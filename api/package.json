@@ -7,6 +7,7 @@
     "@vitalets/google-translate-api": "^9.2.1",
     "axios": "^1.12.2",
     "cors": "^2.8.5",
+    "digital-footprint-finder": "file:..",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "google-translate-api-x": "^10.7.2",

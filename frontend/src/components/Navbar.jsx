@@ -15,6 +15,8 @@ function Navbar() {
     { path: '/image', icon: FaImage, label: 'Image Search' },
   ];
 
+  console.log('Navbar rendering, navItems:', navItems, 'location:', location.pathname);
+
   return (
     <nav className="bg-gradient-to-r from-slate-900 to-slate-800 text-white shadow-lg border-b border-slate-700">
       <div className="container mx-auto px-4">
@@ -50,7 +52,7 @@ function Navbar() {
           </div>
         </div>
 
-        <div className={isOpen ? "md:hidden block" : "md:hidden hidden"}>
+        <div className={`${isOpen ? 'block' : 'hidden'} md:hidden`}>
           <div className="px-2 pt-2 pb-3 space-y-1">
             {navItems.map(({ path, icon: Icon, label }) => (
               <Link
